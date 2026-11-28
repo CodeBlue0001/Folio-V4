@@ -7,7 +7,8 @@ import {
   Terminal,
   ExternalLink,
   Palette,
-  Sliders
+  Sliders,
+  FolderGit2
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { isUserAdminAuthenticated, adminLogout } from './adminAuth';
@@ -16,8 +17,9 @@ import { AdminAchievements } from './AdminAchievements';
 import { AdminSystemHealth } from './AdminSystemHealth';
 import { AdminPortfolioEditor } from './AdminPortfolioEditor';
 import { AdminLayoutManager } from './AdminLayoutManager';
+import { AdminProjects } from './AdminProjects';
 
-type AdminTab = 'achievements' | 'health' | 'editor' | 'layout';
+type AdminTab = 'achievements' | 'projects' | 'health' | 'editor' | 'layout';
 
 export const AdminDashboard: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => isUserAdminAuthenticated());
@@ -98,6 +100,18 @@ export const AdminDashboard: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setActiveTab('projects')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'projects'
+                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+            }`}
+          >
+            <FolderGit2 className="w-4 h-4 text-blue-400" />
+            <span>Projects & Contributions</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('health')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'health'
@@ -147,6 +161,18 @@ export const AdminDashboard: React.FC = () => {
               transition={{ duration: 0.2 }}
             >
               <AdminAchievements />
+            </motion.div>
+          )}
+
+          {activeTab === 'projects' && (
+            <motion.div
+              key="projects"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+            >
+              <AdminProjects />
             </motion.div>
           )}
 

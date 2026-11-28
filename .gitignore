@@ -28,6 +28,8 @@ server/github_cache.json
 *.njsproj
 *.sln
 *.sw?
-
+.figma
+# readme
+test.md
 # OS
 Thumbs.db

@@ -378,32 +378,82 @@ app.post('/api/locations', async (req, res) => {
 
 // GitHub Repos Proxy & Persistent Cache (supports token & prevents rate limiting)
 const GITHUB_CACHE_FILE = path.join(__dirname, 'github_cache.json');
+const PROJECTS_FILE = path.join(__dirname, '../src/data/projects.json');
 const reposCache = {};
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes in-memory cache
 
 // Load disk cache on boot if available
 try {
-  if (fs.existsSync(GITHUB_CACHE_FILE)) {
+  if (fs.existsSync(PROJECTS_FILE)) {
+    const projectsList = JSON.parse(fs.readFileSync(PROJECTS_FILE, 'utf-8'));
+    if (Array.isArray(projectsList) && projectsList.length > 0) {
+      const u = process.env.VITE_GITHUB_USERNAME || process.env.GITHUB_USERNAME || 'CodeBlue0001';
+      reposCache[u] = {
+        data: projectsList.map((p, idx) => ({
+          id: p.id || idx,
+          name: p.title || p.name,
+          full_name: p.repoFullName || (u + '/' + (p.title || p.name)),
+          html_url: p.url || '',
+          homepage: p.demoUrl || null,
+          description: p.description || null,
+          fork: false,
+          stargazers_count: p.stars || 0,
+          forks_count: p.forks || 0,
+          language: p.tags && p.tags[0] ? p.tags[0] : 'Code',
+          branches_count: p.branches_count || 1,
+          role: p.role || 'owner',
+          contributionDetails: p.contributionDetails || null,
+          topics: p.tags || [],
+          updated_at: p.updatedAt || new Date().toISOString(),
+          created_at: p.updatedAt || new Date().toISOString()
+        })),
+        timestamp: Date.now()
+      };
+    }
+  } else if (fs.existsSync(GITHUB_CACHE_FILE)) {
     const diskCache = JSON.parse(fs.readFileSync(GITHUB_CACHE_FILE, 'utf-8'));
     if (diskCache.username && Array.isArray(diskCache.repos)) {
       reposCache[diskCache.username] = { data: diskCache.repos, timestamp: diskCache.timestamp || Date.now() };
     }
   }
-} catch {
-  // ignore
+} catch (bootErr) {
+  console.warn('[Cache Boot Error]:', bootErr.message);
 }
 
 const handleGithubRepos = async (req, res) => {
-  const username = req.params.username || req.query.username || process.env.VITE_GITHUB_USERNAME || process.env.GITHUB_USERNAME;
-  if (!username) {
-    return res.status(400).json({ error: 'GitHub username not configured in environment (VITE_GITHUB_USERNAME)' });
-  }
+  const username = req.params.username || req.query.username || process.env.VITE_GITHUB_USERNAME || process.env.GITHUB_USERNAME || 'CodeBlue0001';
   const now = Date.now();
   const cached = reposCache[username];
+  const forceRefresh = req.query.refresh === 'true' || req.query.force === 'true' || req.method === 'POST';
 
-  if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
-    return res.json({ repos: cached.data, cached: true, lastSynced: cached.timestamp });
+  const filterList = (list) => {
+    if (req.query.all === 'true') return list;
+    let out = (list || []).filter(r => r.visible !== false);
+    if (req.query.featured === 'true') {
+      out = out.filter(r => Boolean(r.featured));
+    }
+    return out;
+  };
+
+  if (!forceRefresh && cached && (now - cached.timestamp < CACHE_TTL_MS)) {
+    return res.json({ repos: filterList(cached.data), all: cached.data, cached: true, lastSynced: cached.timestamp, total: filterList(cached.data).length });
   }
+
+  // Load existing projects & cache to preserve branch counts and contributed projects
+  let existingRepos = [];
+  if (fs.existsSync(PROJECTS_FILE)) {
+    try {
+      const p = JSON.parse(fs.readFileSync(PROJECTS_FILE, 'utf-8'));
+      if (Array.isArray(p)) existingRepos = p;
+    } catch { }
+  }
+  if (existingRepos.length === 0 && fs.existsSync(GITHUB_CACHE_FILE)) {
+    try {
+      const c = JSON.parse(fs.readFileSync(GITHUB_CACHE_FILE, 'utf-8'));
+      if (Array.isArray(c.repos)) existingRepos = c.repos;
+    } catch { }
+  }
+  const existingMap = new Map(existingRepos.map(r => [(r.title || r.name || '').toLowerCase(), r]));
 
   try {
     const headers = {
@@ -417,17 +467,195 @@ const handleGithubRepos = async (req, res) => {
     const response = await fetch(`https://api.github.com/users/${username}/repos?sort=updated&per_page=100`, { headers });
     if (response.ok) {
       const data = await response.json();
-      reposCache[username] = { data, timestamp: now };
+
+      // Attach branches count and role to owned repos
+      const mappedOwned = data.map((r) => {
+        const ex = existingMap.get(r.name.toLowerCase());
+        return {
+          ...r,
+          branches_count: ex?.branches_count !== undefined ? ex.branches_count : 1,
+          role: ex?.role || 'owner',
+          contributionDetails: ex?.contributionDetails || null,
+          visible: ex?.visible !== undefined ? ex.visible : true,
+          featured: ex?.featured !== undefined ? ex.featured : false
+        };
+      });
+
+      // Dynamically scan for external contributed repositories via public events
+      let contributedRepos = [];
       try {
-        fs.writeFileSync(GITHUB_CACHE_FILE, JSON.stringify({ username, timestamp: now, repos: data }, null, 2));
-      } catch {
-        // ignore write error
+        const evRes = await fetch(`https://api.github.com/users/${username}/events/public?per_page=100`, { headers });
+        if (evRes.ok) {
+          const events = await evRes.json();
+          const extRepoNames = new Set();
+          for (const ev of events) {
+            if (ev.repo && ev.repo.name) {
+              const [owner] = ev.repo.name.split('/');
+              if (owner.toLowerCase() !== username.toLowerCase()) {
+                extRepoNames.add(ev.repo.name);
+              }
+            }
+          }
+
+          for (const fullName of extRepoNames) {
+            try {
+              const rRes = await fetch(`https://api.github.com/repos/${fullName}`, { headers });
+              if (rRes.ok) {
+                const extData = await rRes.json();
+                let bCount = 1;
+                try {
+                  const bRes = await fetch(`https://api.github.com/repos/${fullName}/branches?per_page=100`, { headers });
+                  if (bRes.ok) {
+                    const brs = await bRes.json();
+                    bCount = brs.length;
+                  }
+                } catch { }
+
+                contributedRepos.push({
+                  id: extData.id || `contrib_${extData.name}`,
+                  name: extData.name,
+                  full_name: extData.full_name,
+                  html_url: extData.html_url,
+                  homepage: extData.homepage || null,
+                  description: extData.description || `Open-source project contributed to by @${username}`,
+                  fork: false,
+                  stargazers_count: extData.stargazers_count || 0,
+                  forks_count: extData.forks_count || 0,
+                  language: extData.language || 'Code',
+                  topics: extData.topics || [],
+                  branches_count: bCount,
+                  role: 'contributor',
+                  contributionDetails: 'Open-source contributor: merged commits & feature branches',
+                  updated_at: extData.updated_at,
+                  created_at: extData.created_at
+                });
+              }
+            } catch { }
+          }
+        }
+      } catch (evErr) {
+        console.warn('[GitHub Events Contrib Scan]:', evErr.message);
       }
-      return res.json({ repos: data, cached: false, lastSynced: now });
+
+      // Also preserve any previously recognized contributed repos from existing cache
+      for (const ex of existingRepos) {
+        const exName = (ex.title || ex.name || '').toLowerCase();
+        if (ex.role === 'contributor' && !contributedRepos.some(c => (c.title || c.name || '').toLowerCase() === exName)) {
+          contributedRepos.push({
+            id: ex.id || `contrib_${ex.name}`,
+            name: ex.title || ex.name,
+            full_name: ex.repoFullName || ex.full_name || ex.name,
+            html_url: ex.url || ex.html_url || '',
+            homepage: ex.demoUrl || ex.homepage || null,
+            description: ex.description || `Open-source project contributed to by @${username}`,
+            fork: false,
+            stargazers_count: ex.stars || ex.stargazers_count || 0,
+            forks_count: ex.forks || ex.forks_count || 0,
+            language: ex.tags && ex.tags[0] ? ex.tags[0] : (ex.language || 'Code'),
+            topics: ex.tags || ex.topics || [],
+            branches_count: ex.branches_count || 1,
+            role: 'contributor',
+            contributionDetails: ex.contributionDetails || 'Open-source contributor',
+            visible: ex.visible !== undefined ? ex.visible : true,
+            featured: ex.featured !== undefined ? ex.featured : false,
+            updated_at: ex.updatedAt || ex.updated_at || new Date().toISOString(),
+            created_at: ex.createdAt || ex.created_at || new Date().toISOString()
+          });
+        }
+      }
+
+      // Also preserve any custom manual projects that may not be on GitHub
+      for (const ex of existingRepos) {
+        const exName = (ex.title || ex.name || '').toLowerCase();
+        if (ex.source === 'manual' && !contributedRepos.some(c => (c.title || c.name || '').toLowerCase() === exName) && !mappedOwned.some(m => m.name.toLowerCase() === exName)) {
+          contributedRepos.push({
+            id: ex.id || `manual_${ex.name}`,
+            name: ex.title || ex.name,
+            full_name: ex.repoFullName || ex.title || ex.name,
+            html_url: ex.url || '',
+            homepage: ex.demoUrl || null,
+            description: ex.description || '',
+            fork: false,
+            stargazers_count: ex.stars || 0,
+            forks_count: ex.forks || 0,
+            language: ex.tags && ex.tags[0] ? ex.tags[0] : 'Code',
+            topics: ex.tags || [],
+            branches_count: ex.branches_count || 1,
+            role: ex.role || 'owner',
+            contributionDetails: ex.contributionDetails || '',
+            visible: ex.visible !== undefined ? ex.visible : true,
+            featured: ex.featured !== undefined ? ex.featured : false,
+            source: 'manual',
+            updated_at: ex.updatedAt || new Date().toISOString(),
+            created_at: ex.createdAt || new Date().toISOString()
+          });
+        }
+      }
+
+      const allRepos = [...contributedRepos, ...mappedOwned];
+
+      // Update projects.json with freshly scanned branch counts & updates while preserving custom fields
+      try {
+        const updatedProjects = allRepos.map(r => ({
+          id: r.id,
+          title: r.name,
+          description: r.description || '',
+          tags: r.topics?.length ? r.topics : [r.language || 'Code'],
+          url: r.html_url || '',
+          demoUrl: r.homepage || '',
+          stars: r.stargazers_count || 0,
+          forks: r.forks_count || 0,
+          branches_count: r.branches_count !== undefined ? r.branches_count : 1,
+          role: r.role || 'owner',
+          contributionDetails: r.contributionDetails || '',
+          featured: Boolean(r.featured),
+          visible: r.visible !== false,
+          source: r.source || 'github',
+          repoFullName: r.full_name || r.name,
+          gradient: r.gradient || 'from-blue-500 to-cyan-500',
+          updatedAt: r.updated_at || new Date().toISOString()
+        }));
+        fs.writeFileSync(PROJECTS_FILE, JSON.stringify(updatedProjects, null, 2));
+      } catch {}
+
+      reposCache[username] = { data: allRepos, timestamp: now };
+      try {
+        fs.writeFileSync(GITHUB_CACHE_FILE, JSON.stringify({ username, timestamp: now, repos: allRepos }, null, 2));
+      } catch { }
+
+      const filteredRepos = req.query.all === 'true'
+        ? allRepos
+        : (req.query.featured === 'true'
+          ? allRepos.filter(r => r.visible !== false && r.featured)
+          : allRepos.filter(r => r.visible !== false));
+
+      return res.json({ repos: filteredRepos, all: allRepos, cached: false, lastSynced: now, total: filteredRepos.length });
     }
 
     if (cached) {
       return res.json({ repos: cached.data, cached: true, stale: true, lastSynced: cached.timestamp });
+    }
+
+    if (existingRepos.length > 0) {
+      const fallbackList = existingRepos.map((p, idx) => ({
+        id: p.id || idx,
+        name: p.title || p.name,
+        full_name: p.repoFullName || (username + '/' + (p.title || p.name)),
+        html_url: p.url || '',
+        homepage: p.demoUrl || null,
+        description: p.description || null,
+        fork: false,
+        stargazers_count: p.stars || 0,
+        forks_count: p.forks || 0,
+        language: p.tags && p.tags[0] ? p.tags[0] : 'Code',
+        branches_count: p.branches_count || 1,
+        role: p.role || 'owner',
+        contributionDetails: p.contributionDetails || null,
+        topics: p.tags || [],
+        updated_at: p.updatedAt || new Date().toISOString(),
+        created_at: p.updatedAt || new Date().toISOString()
+      }));
+      return res.json({ repos: fallbackList, cached: true, fallback: true, lastSynced: now });
     }
 
     return res.status(response.status).json({ error: 'GitHub API error', status: response.status });
@@ -435,12 +663,186 @@ const handleGithubRepos = async (req, res) => {
     if (cached) {
       return res.json({ repos: cached.data, cached: true, stale: true, lastSynced: cached.timestamp });
     }
+    if (existingRepos.length > 0) {
+      const fallbackList = existingRepos.map((p, idx) => ({
+        id: p.id || idx,
+        name: p.title || p.name,
+        full_name: p.repoFullName || (username + '/' + (p.title || p.name)),
+        html_url: p.url || '',
+        homepage: p.demoUrl || null,
+        description: p.description || null,
+        fork: false,
+        stargazers_count: p.stars || 0,
+        forks_count: p.forks || 0,
+        language: p.tags && p.tags[0] ? p.tags[0] : 'Code',
+        branches_count: p.branches_count || 1,
+        role: p.role || 'owner',
+        contributionDetails: p.contributionDetails || null,
+        visible: p.visible !== undefined ? p.visible : true,
+        featured: Boolean(p.featured),
+        topics: p.tags || [],
+        updated_at: p.updatedAt || new Date().toISOString(),
+        created_at: p.updatedAt || new Date().toISOString()
+      }));
+      const filtered = req.query.all === 'true'
+        ? fallbackList
+        : (req.query.featured === 'true'
+          ? fallbackList.filter(r => r.visible !== false && r.featured)
+          : fallbackList.filter(r => r.visible !== false));
+      return res.json({ repos: filtered, all: fallbackList, cached: true, fallback: true, lastSynced: now });
+    }
     return res.status(500).json({ error: 'Failed to fetch GitHub repos', details: err.message });
   }
 };
 
 app.get('/api/github/repos', handleGithubRepos);
 app.get('/api/github/repos/:username', handleGithubRepos);
+app.get('/api/projects', handleGithubRepos);
+app.post('/api/github/sync', handleGithubRepos);
+app.post('/api/projects/sync', handleGithubRepos);
+
+// ─── Projects Admin & Customization APIs ─────────────────────────────────────
+
+const updateProjectsCache = (projects) => {
+  const username = process.env.VITE_GITHUB_USERNAME || process.env.GITHUB_USERNAME || 'CodeBlue0001';
+  reposCache[username] = {
+    data: projects.map((p, idx) => ({
+      id: p.id || idx,
+      name: p.title || p.name,
+      full_name: p.repoFullName || (username + '/' + (p.title || p.name)),
+      html_url: p.url || '',
+      homepage: p.demoUrl || null,
+      description: p.description || null,
+      fork: false,
+      stargazers_count: p.stars || 0,
+      forks_count: p.forks || 0,
+      language: p.tags && p.tags[0] ? p.tags[0] : 'Code',
+      branches_count: p.branches_count || 1,
+      role: p.role || 'owner',
+      contributionDetails: p.contributionDetails || null,
+      showHighlight: p.showHighlight !== undefined ? p.showHighlight : (p.role === 'contributor'),
+      visible: p.visible !== false,
+      featured: Boolean(p.featured),
+      topics: p.tags || [],
+      updated_at: p.updatedAt || new Date().toISOString(),
+      created_at: p.updatedAt || new Date().toISOString()
+    })),
+    timestamp: Date.now()
+  };
+
+  try {
+    fs.writeFileSync(GITHUB_CACHE_FILE, JSON.stringify({
+      username,
+      timestamp: Date.now(),
+      repos: reposCache[username].data
+    }, null, 2));
+  } catch { }
+};
+
+// Bulk save projects
+app.post('/api/projects/save', async (req, res) => {
+  try {
+    const { projects } = req.body;
+    if (!Array.isArray(projects)) {
+      return res.status(400).json({ error: 'Expected projects array' });
+    }
+    fs.writeFileSync(PROJECTS_FILE, JSON.stringify(projects, null, 2));
+    updateProjectsCache(projects);
+    return res.json({ success: true, count: projects.length, projects });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to save projects', details: err.message });
+  }
+});
+
+// Create single project / contribution
+app.post('/api/projects', async (req, res) => {
+  try {
+    const newProj = req.body;
+    if (!newProj || !newProj.title) {
+      return res.status(400).json({ error: 'Project title is required' });
+    }
+    let projects = [];
+    if (fs.existsSync(PROJECTS_FILE)) {
+      projects = JSON.parse(fs.readFileSync(PROJECTS_FILE, 'utf-8'));
+    }
+    const projectWithId = {
+      id: newProj.id || `proj_${Date.now()}`,
+      title: newProj.title,
+      description: newProj.description || '',
+      tags: Array.isArray(newProj.tags) ? newProj.tags : (newProj.tags ? [newProj.tags] : ['Code']),
+      url: newProj.url || '',
+      demoUrl: newProj.demoUrl || '',
+      stars: newProj.stars || 0,
+      forks: newProj.forks || 0,
+      branches_count: newProj.branches_count || 1,
+      role: newProj.role || 'owner',
+      contributionDetails: newProj.contributionDetails || '',
+      showHighlight: newProj.showHighlight !== undefined ? newProj.showHighlight : (newProj.role === 'contributor'),
+      featured: Boolean(newProj.featured),
+      visible: newProj.visible !== false,
+      source: newProj.source || 'manual',
+      repoFullName: newProj.repoFullName || newProj.title,
+      gradient: newProj.gradient || 'from-blue-500 to-cyan-500',
+      updatedAt: new Date().toISOString()
+    };
+
+    projects.unshift(projectWithId);
+    fs.writeFileSync(PROJECTS_FILE, JSON.stringify(projects, null, 2));
+    updateProjectsCache(projects);
+    return res.json({ success: true, project: projectWithId });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to create project', details: err.message });
+  }
+});
+
+// Update single project (e.g., toggle visibility, edit details)
+app.put('/api/projects/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body;
+    let projects = [];
+    if (fs.existsSync(PROJECTS_FILE)) {
+      projects = JSON.parse(fs.readFileSync(PROJECTS_FILE, 'utf-8'));
+    }
+    let found = false;
+    projects = projects.map(p => {
+      if (String(p.id) === String(id) || p.title === id || p.repoFullName === id) {
+        found = true;
+        return { ...p, ...updates, id: p.id, updatedAt: new Date().toISOString() };
+      }
+      return p;
+    });
+    if (!found) {
+      return res.status(404).json({ error: 'Project not found' });
+    }
+    fs.writeFileSync(PROJECTS_FILE, JSON.stringify(projects, null, 2));
+    updateProjectsCache(projects);
+    return res.json({ success: true, project: projects.find(p => String(p.id) === String(id) || p.title === id || p.repoFullName === id) });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to update project', details: err.message });
+  }
+});
+
+// Delete single project
+app.delete('/api/projects/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    let projects = [];
+    if (fs.existsSync(PROJECTS_FILE)) {
+      projects = JSON.parse(fs.readFileSync(PROJECTS_FILE, 'utf-8'));
+    }
+    const initialLen = projects.length;
+    projects = projects.filter(p => String(p.id) !== String(id) && p.title !== id);
+    if (projects.length === initialLen) {
+      return res.status(404).json({ error: 'Project not found' });
+    }
+    fs.writeFileSync(PROJECTS_FILE, JSON.stringify(projects, null, 2));
+    updateProjectsCache(projects);
+    return res.json({ success: true, remaining: projects.length });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete project', details: err.message });
+  }
+});
 
 // LeetCode GraphQL Proxy
 app.get('/api/leetcode/:username', async (req, res) => {

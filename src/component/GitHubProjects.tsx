@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
+import { getProjects } from "../data/projectsData";
 import {
   Search, ExternalLink, Star, GitFork, FolderGit2,
   RefreshCw, Code2, Globe, Radio, Terminal, Copy, Check,
   X, LayoutGrid, List, Filter, ArrowUpRight, Info, Zap,
-  Sun, Moon, ArrowLeft,
+  Sun, Moon, ArrowLeft, GitBranch,
 } from "lucide-react";
 import '../styles/allproject.css';
 
@@ -18,12 +19,18 @@ const GithubIcon = ({ className }: { className?: string }) => (
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Repo {
-  id: number; name: string; full_name: string; description: string | null;
+  id: number | string; name: string; full_name: string; description: string | null;
   html_url: string; homepage: string | null; language: string | null;
   stargazers_count: number; forks_count: number; topics: string[];
   updated_at: string; created_at: string; size: number;
   fork: boolean; archived: boolean; default_branch: string;
   liveUrl?: string | null; gradient?: string;
+  branches_count?: number;
+  role?: 'owner' | 'contributor' | 'maintainer' | 'team';
+  contributionDetails?: string | null;
+  showHighlight?: boolean;
+  visible?: boolean;
+  featured?: boolean;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -333,12 +340,12 @@ const Toaster = ({ isDark }: { isDark: boolean }) => {
         {toasts.map((t) => (
           <motion.div key={t.id} initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }}
             className={`text-xs px-4 py-2.5 rounded-2xl border backdrop-blur-xl shadow-2xl max-w-xs font-medium ${isDark
-                ? t.type === "success" ? "bg-emerald-950/90 border-emerald-400/30 text-emerald-200"
-                  : t.type === "error" ? "bg-rose-950/90 border-rose-400/30 text-rose-200"
-                    : "bg-slate-900/90 border-slate-600 text-slate-200"
-                : t.type === "success" ? "bg-green-50 border-green-200 text-green-800 shadow-green-100"
-                  : t.type === "error" ? "bg-red-50 border-red-200 text-red-800"
-                    : "bg-sky-50 border-sky-200 text-sky-800"
+              ? t.type === "success" ? "bg-emerald-950/90 border-emerald-400/30 text-emerald-200"
+                : t.type === "error" ? "bg-rose-950/90 border-rose-400/30 text-rose-200"
+                  : "bg-slate-900/90 border-slate-600 text-slate-200"
+              : t.type === "success" ? "bg-green-50 border-green-200 text-green-800 shadow-green-100"
+                : t.type === "error" ? "bg-red-50 border-red-200 text-red-800"
+                  : "bg-sky-50 border-sky-200 text-sky-800"
               }`}>{t.text}</motion.div>
         ))}
       </AnimatePresence>
@@ -352,8 +359,8 @@ const StatCard = ({ icon: Icon, value, label, loading, isDark, accentClass }: {
 }) => (
   <motion.div whileHover={{ scale: 1.04, y: -3 }} transition={{ type: "spring", stiffness: 400, damping: 20 }}
     className={`relative group p-5 rounded-3xl border transition-all cursor-default overflow-hidden ${isDark
-        ? "bg-slate-900/70 border-indigo-500/15 backdrop-blur-xl hover:border-indigo-400/30 hover:shadow-[0_0_25px_rgba(99,102,241,0.2)]"
-        : "bg-white/75 border-sky-200/60 shadow-[0_4px_20px_rgba(186,230,253,0.35)] hover:shadow-[0_6px_32px_rgba(251,191,36,0.35)] hover:border-amber-300/50 backdrop-blur-xl"
+      ? "bg-slate-900/70 border-indigo-500/15 backdrop-blur-xl hover:border-indigo-400/30 hover:shadow-[0_0_25px_rgba(99,102,241,0.2)]"
+      : "bg-white/75 border-sky-200/60 shadow-[0_4px_20px_rgba(186,230,253,0.35)] hover:shadow-[0_6px_32px_rgba(251,191,36,0.35)] hover:border-amber-300/50 backdrop-blur-xl"
       }`}>
     <div className={`absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity ${isDark ? "bg-gradient-to-br from-indigo-500/5 to-transparent" : "bg-gradient-to-br from-amber-100/40 to-transparent"}`} />
     <div className={`flex items-center gap-2.5 mb-2 ${accentClass}`}>
@@ -385,8 +392,8 @@ const RepoCard = ({ repo, idx, onSelect, isDark }: { repo: Repo; idx: number; on
     transition={{ duration: 0.4, delay: Math.min(idx * 0.05, 0.5) }}
     whileHover={{ y: -6, scale: 1.01 }}
     className={`group relative flex flex-col rounded-3xl overflow-hidden border transition-all duration-300 cursor-pointer ${isDark
-        ? "bg-slate-900/75 border-indigo-500/15 backdrop-blur-xl hover:border-indigo-400/30 hover:shadow-[0_8px_40px_rgba(99,102,241,0.25),0_0_0_1px_rgba(99,102,241,0.1)]"
-        : "bg-white/80 border-sky-200/70 shadow-[0_4px_24px_rgba(186,230,253,0.4)] backdrop-blur-xl hover:shadow-[0_12px_50px_rgba(251,191,36,0.4),0_4px_20px_rgba(251,191,36,0.2)] hover:border-amber-300/60"
+      ? "bg-slate-900/75 border-indigo-500/15 backdrop-blur-xl hover:border-indigo-400/30 hover:shadow-[0_8px_40px_rgba(99,102,241,0.25),0_0_0_1px_rgba(99,102,241,0.1)]"
+      : "bg-white/80 border-sky-200/70 shadow-[0_4px_24px_rgba(186,230,253,0.4)] backdrop-blur-xl hover:shadow-[0_12px_50px_rgba(251,191,36,0.4),0_4px_20px_rgba(251,191,36,0.2)] hover:border-amber-300/60"
       }`}
   >
     {/* Banner */}
@@ -394,19 +401,27 @@ const RepoCard = ({ repo, idx, onSelect, isDark }: { repo: Repo; idx: number; on
       <div className={`absolute inset-0 ${isDark ? "bg-slate-950/50" : "bg-white/20"}`} />
       <div className="relative z-10 h-full p-3.5 flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          {repo.liveUrl ? (
-            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${isDark ? "bg-emerald-500/20 border-emerald-400/30 text-emerald-200" : "bg-emerald-100 border-emerald-300 text-emerald-700"}`}>
-              <span className="relative flex w-1.5 h-1.5">
-                <span className="animate-[live-ping_1.2s_ease-out_infinite] absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {repo.liveUrl ? (
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${isDark ? "bg-emerald-500/20 border-emerald-400/30 text-emerald-200" : "bg-emerald-100 border-emerald-300 text-emerald-700"}`}>
+                <span className="relative flex w-1.5 h-1.5">
+                  <span className="animate-[live-ping_1.2s_ease-out_infinite] absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                </span>
+                LIVE
               </span>
-              LIVE
-            </span>
-          ) : (
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${isDark ? "bg-white/5 border-white/10 text-white/50" : "bg-white/60 border-sky-200 text-sky-600"}`}>
-              <Code2 className="w-3 h-3" /> REPO
-            </span>
-          )}
+            ) : (
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${isDark ? "bg-white/5 border-white/10 text-white/50" : "bg-white/60 border-sky-200 text-sky-600"}`}>
+                <Code2 className="w-3 h-3" /> REPO
+              </span>
+            )}
+            {repo.role === 'contributor' && (
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${isDark ? "bg-amber-500/25 border-amber-400/40 text-amber-200" : "bg-amber-100 border-amber-300 text-amber-800"
+                }`}>
+                🤝 Contributed
+              </span>
+            )}
+          </div>
           <button onClick={(e) => { e.stopPropagation(); onSelect(repo); }}
             className={`p-1.5 rounded-xl transition-all ${isDark ? "bg-black/40 text-white/50 hover:text-white hover:bg-black/60" : "bg-white/60 text-slate-500 hover:text-slate-900 hover:bg-white/90 shadow-sm"}`}>
             <Info className="w-3.5 h-3.5" />
@@ -422,21 +437,32 @@ const RepoCard = ({ repo, idx, onSelect, isDark }: { repo: Repo; idx: number; on
     {/* Body */}
     <div className="flex-1 flex flex-col p-5">
       <h3 onClick={() => onSelect(repo)}
-        className={`text-base font-bold mb-2 line-clamp-1 transition-colors ${isDark ? "text-white/90 group-hover:text-indigo-300" : "text-slate-800 group-hover:text-amber-600"}`}>
+        className={`text-base font-bold mb-1.5 line-clamp-1 transition-colors ${isDark ? "text-white/90 group-hover:text-indigo-300" : "text-slate-800 group-hover:text-amber-600"}`}>
         {repo.name}
       </h3>
+      {((repo.role === 'contributor' && repo.showHighlight !== false) || (repo.role !== 'contributor' && repo.showHighlight === true)) && repo.contributionDetails && (
+        <div className={`p-2 rounded-xl text-[10px] mb-2 font-mono flex items-start gap-1.5 ${isDark ? "bg-black/40 text-amber-300/90 border border-amber-500/20" : "bg-amber-50 text-amber-800 border border-amber-200"
+          }`}>
+          <span className="line-clamp-2">{repo.contributionDetails}</span>
+        </div>
+      )}
       <p className={`text-sm leading-relaxed line-clamp-2 mb-4 flex-1 ${isDark ? "text-white/40" : "text-slate-500"}`}>
         {repo.description || "No description provided."}
       </p>
 
-      {repo.topics.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-4">
-          {repo.topics.slice(0, 3).map((t) => (
-            <span key={t} className={`text-[10px] px-2 py-0.5 rounded-lg border font-medium ${isDark ? "bg-indigo-500/10 border-indigo-400/20 text-indigo-300" : "bg-sky-50 border-sky-200 text-sky-600"}`}>#{t}</span>
-          ))}
-          {repo.topics.length > 3 && <span className={`text-[10px] ${isDark ? "text-white/25" : "text-slate-400"}`}>+{repo.topics.length - 3}</span>}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-1.5 mb-4">
+        {repo.branches_count !== undefined && repo.branches_count > 0 && (
+          <span className={`inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-lg border font-medium ${isDark ? "bg-sky-500/10 border-sky-400/20 text-sky-300" : "bg-sky-50 border-sky-200 text-sky-700"
+            }`}>
+            <GitBranch className="w-3 h-3 text-sky-400" />
+            <span>{repo.branches_count} {repo.branches_count === 1 ? 'branch' : 'branches'}</span>
+          </span>
+        )}
+        {repo.topics.slice(0, 3).map((t) => (
+          <span key={t} className={`text-[10px] px-2 py-0.5 rounded-lg border font-medium ${isDark ? "bg-indigo-500/10 border-indigo-400/20 text-indigo-300" : "bg-sky-50 border-sky-200 text-sky-600"}`}>#{t}</span>
+        ))}
+        {repo.topics.length > 3 && <span className={`text-[10px] ${isDark ? "text-white/25" : "text-slate-400"}`}>+{repo.topics.length - 3}</span>}
+      </div>
 
       <div className={`pt-3 border-t ${isDark ? "border-white/5" : "border-sky-100"}`}>
         <div className="flex items-center justify-between mb-3 text-xs">
@@ -449,24 +475,24 @@ const RepoCard = ({ repo, idx, onSelect, isDark }: { repo: Repo; idx: number; on
         <div className="grid grid-cols-2 gap-2">
           <a href={repo.html_url} target="_blank" rel="noreferrer"
             className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium border transition-all ${isDark
-                ? "bg-white/[0.04] border-white/10 text-white/55 hover:text-white hover:border-white/25 hover:shadow-[0_0_15px_rgba(148,163,184,0.2)]"
-                : "bg-sky-50 border-sky-200 text-sky-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_20px_rgba(251,191,36,0.4)]"
+              ? "bg-white/[0.04] border-white/10 text-white/55 hover:text-white hover:border-white/25 hover:shadow-[0_0_15px_rgba(148,163,184,0.2)]"
+              : "bg-sky-50 border-sky-200 text-sky-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_20px_rgba(251,191,36,0.4)]"
               }`}>
             <GithubIcon className="w-3.5 h-3.5" /> Code
           </a>
           {repo.liveUrl ? (
             <a href={repo.liveUrl} target="_blank" rel="noreferrer"
               className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold border transition-all ${isDark
-                  ? "bg-emerald-500/15 border-emerald-400/25 text-emerald-200 hover:bg-emerald-500/28 hover:shadow-[0_0_18px_rgba(52,211,153,0.3)]"
-                  : "bg-teal-500 border-teal-600 text-white hover:bg-amber-500 hover:border-amber-600 hover:shadow-[0_0_24px_rgba(251,191,36,0.55)] transition-all"
+                ? "bg-emerald-500/15 border-emerald-400/25 text-emerald-200 hover:bg-emerald-500/28 hover:shadow-[0_0_18px_rgba(52,211,153,0.3)]"
+                : "bg-teal-500 border-teal-600 text-white hover:bg-amber-500 hover:border-amber-600 hover:shadow-[0_0_24px_rgba(251,191,36,0.55)] transition-all"
                 }`}>
               <ExternalLink className="w-3.5 h-3.5" /> Demo
             </a>
           ) : (
             <button onClick={() => onSelect(repo)}
               className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium border transition-all ${isDark
-                  ? "bg-white/[0.03] border-white/8 text-white/35 hover:text-indigo-300 hover:border-indigo-400/25"
-                  : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-600 hover:shadow-[0_0_16px_rgba(251,191,36,0.35)]"
+                ? "bg-white/[0.03] border-white/8 text-white/35 hover:text-indigo-300 hover:border-indigo-400/25"
+                : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-600 hover:shadow-[0_0_16px_rgba(251,191,36,0.35)]"
                 }`}>
               <Info className="w-3.5 h-3.5" /> Details
             </button>
@@ -484,8 +510,8 @@ const RepoRow = ({ repo, idx, onSelect, isDark }: { repo: Repo; idx: number; onS
     animate={{ opacity: 1, x: 0 }}
     transition={{ duration: 0.28, delay: Math.min(idx * 0.03, 0.4) }}
     className={`group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border transition-all ${isDark
-        ? "bg-slate-900/65 border-indigo-500/12 backdrop-blur-xl hover:border-indigo-400/25 hover:bg-slate-900/85 hover:shadow-[0_0_20px_rgba(99,102,241,0.15)]"
-        : "bg-white/75 border-sky-200/60 shadow-[0_2px_14px_rgba(186,230,253,0.3)] backdrop-blur-xl hover:border-amber-300/50 hover:shadow-[0_6px_30px_rgba(251,191,36,0.3)]"
+      ? "bg-slate-900/65 border-indigo-500/12 backdrop-blur-xl hover:border-indigo-400/25 hover:bg-slate-900/85 hover:shadow-[0_0_20px_rgba(99,102,241,0.15)]"
+      : "bg-white/75 border-sky-200/60 shadow-[0_2px_14px_rgba(186,230,253,0.3)] backdrop-blur-xl hover:border-amber-300/50 hover:shadow-[0_6px_30px_rgba(251,191,36,0.3)]"
       }`}
   >
     <div className="flex-1 min-w-0">
@@ -494,6 +520,12 @@ const RepoRow = ({ repo, idx, onSelect, isDark }: { repo: Repo; idx: number; onS
           className={`text-sm font-bold cursor-pointer transition-colors ${isDark ? "text-white/85 hover:text-indigo-300" : "text-slate-800 hover:text-amber-600"}`}>
           {repo.name}
         </h3>
+        {repo.role === 'contributor' && (
+          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${isDark ? "bg-amber-500/25 border-amber-400/40 text-amber-200" : "bg-amber-100 border-amber-300 text-amber-800"
+            }`}>
+            🤝 Contributed
+          </span>
+        )}
         {repo.liveUrl && (
           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isDark ? "bg-emerald-500/15 border-emerald-400/25 text-emerald-200" : "bg-emerald-100 border-emerald-300 text-emerald-700"}`}>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> LIVE
@@ -501,24 +533,35 @@ const RepoRow = ({ repo, idx, onSelect, isDark }: { repo: Repo; idx: number; onS
         )}
         {repo.language && <LangBadge lang={repo.language} isDark={isDark} />}
       </div>
+      {((repo.role === 'contributor' && repo.showHighlight !== false) || (repo.role !== 'contributor' && repo.showHighlight === true)) && repo.contributionDetails && (
+        <p className={`text-[11px] font-mono mb-1 ${isDark ? "text-amber-300/80" : "text-amber-700"}`}>
+          {repo.contributionDetails}
+        </p>
+      )}
       <p className={`text-xs line-clamp-1 mb-1.5 ${isDark ? "text-white/35" : "text-slate-400"}`}>{repo.description || "No description."}</p>
       <div className={`flex items-center gap-4 text-[11px] ${isDark ? "text-white/30" : "text-slate-400"}`}>
         <span className="flex items-center gap-1"><Star className="w-3 h-3 text-amber-400" />{repo.stargazers_count}</span>
         <span className="flex items-center gap-1"><GitFork className="w-3 h-3 text-teal-400" />{repo.forks_count}</span>
+        {repo.branches_count !== undefined && repo.branches_count > 0 && (
+          <span className="flex items-center gap-1 text-sky-400 font-mono">
+            <GitBranch className="w-3 h-3 text-sky-400" />
+            <span>{repo.branches_count} {repo.branches_count === 1 ? 'branch' : 'branches'}</span>
+          </span>
+        )}
         <span>Updated {timeAgo(repo.updated_at)}</span>
       </div>
     </div>
     <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
       <a href={repo.html_url} target="_blank" rel="noreferrer"
         className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl text-xs font-medium border transition-all ${isDark ? "bg-white/[0.04] border-white/10 text-white/50 hover:text-white hover:border-white/22 hover:shadow-[0_0_12px_rgba(148,163,184,0.2)]"
-            : "bg-sky-50 border-sky-200 text-sky-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_18px_rgba(251,191,36,0.4)]"
+          : "bg-sky-50 border-sky-200 text-sky-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_18px_rgba(251,191,36,0.4)]"
           }`}>
         <GithubIcon className="w-3.5 h-3.5" /> Code
       </a>
       {repo.liveUrl && (
         <a href={repo.liveUrl} target="_blank" rel="noreferrer"
           className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl text-xs font-bold border transition-all ${isDark ? "bg-emerald-500/15 border-emerald-400/25 text-emerald-200 hover:bg-emerald-500/25 hover:shadow-[0_0_18px_rgba(52,211,153,0.3)]"
-              : "bg-teal-500 border-teal-600 text-white hover:bg-amber-500 hover:border-amber-600 hover:shadow-[0_0_22px_rgba(251,191,36,0.5)]"
+            : "bg-teal-500 border-teal-600 text-white hover:bg-amber-500 hover:border-amber-600 hover:shadow-[0_0_22px_rgba(251,191,36,0.5)]"
             }`}>
           <ExternalLink className="w-3.5 h-3.5" /> Demo
         </a>
@@ -570,6 +613,24 @@ const RepoModal = ({ repo, onClose, isDark }: { repo: Repo; onClose: () => void;
         </div>
 
         <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto">
+          {repo.role === 'contributor' && (
+            <div className="flex items-center gap-2">
+              <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${isDark ? "bg-amber-500/20 border-amber-400/30 text-amber-200" : "bg-amber-100 border-amber-300 text-amber-800"
+                }`}>
+                🤝 Open Source Contributor
+              </span>
+            </div>
+          )}
+
+          {((repo.role === 'contributor' && repo.showHighlight !== false) || (repo.role !== 'contributor' && repo.showHighlight === true)) && repo.contributionDetails && (
+            <div className={`p-3.5 rounded-2xl border ${isDark ? "bg-amber-500/10 border-amber-500/25 text-amber-200" : "bg-amber-50 border-amber-200 text-amber-800"}`}>
+              <h4 className="text-[10px] uppercase tracking-widest font-bold mb-1 flex items-center gap-1.5">
+                <GitFork className="w-3.5 h-3.5 text-amber-400" /> Contribution Highlight
+              </h4>
+              <p className="text-xs leading-relaxed font-mono">{repo.contributionDetails}</p>
+            </div>
+          )}
+
           <div>
             <h4 className={`text-[10px] uppercase tracking-widest font-semibold mb-2 ${isDark ? "text-white/30" : "text-slate-400"}`}>About</h4>
             <p className={`text-sm leading-relaxed ${isDark ? "text-white/65" : "text-slate-600"}`}>{repo.description || "No description provided."}</p>
@@ -585,8 +646,8 @@ const RepoModal = ({ repo, onClose, isDark }: { repo: Repo; onClose: () => void;
               </div>
               <button onClick={handleCopy}
                 className={`p-1.5 rounded-lg ml-2 shrink-0 transition-all ${copied ? "bg-emerald-500/20 border border-emerald-400/30 text-emerald-400"
-                    : isDark ? "bg-white/5 hover:bg-white/10 text-white/40 hover:text-white"
-                      : "bg-sky-100 hover:bg-amber-100 text-slate-500 hover:text-amber-600 hover:shadow-[0_0_14px_rgba(251,191,36,0.4)]"
+                  : isDark ? "bg-white/5 hover:bg-white/10 text-white/40 hover:text-white"
+                    : "bg-sky-100 hover:bg-amber-100 text-slate-500 hover:text-amber-600 hover:shadow-[0_0_14px_rgba(251,191,36,0.4)]"
                   }`}>
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
@@ -597,7 +658,7 @@ const RepoModal = ({ repo, onClose, isDark }: { repo: Repo; onClose: () => void;
               { label: "Language", value: repo.language || "Multi", color: lang?.text || (isDark ? "text-white/60" : "text-slate-600") },
               { label: "Stars", value: String(repo.stargazers_count), color: "text-amber-500" },
               { label: "Forks", value: String(repo.forks_count), color: isDark ? "text-indigo-300" : "text-teal-600" },
-              { label: "Branch", value: repo.default_branch || "main", color: isDark ? "text-white/65" : "text-slate-600" },
+              { label: "Branches", value: `${repo.branches_count || 1} (${repo.default_branch || "main"})`, color: "text-sky-400" },
             ].map(({ label, value, color }) => (
               <div key={label} className={`p-3 rounded-xl border ${isDark ? "bg-white/[0.02] border-white/5" : "bg-sky-50 border-sky-200"}`}>
                 <span className={`text-[9px] uppercase tracking-widest font-semibold block mb-1 ${isDark ? "text-white/25" : "text-slate-400"}`}>{label}</span>
@@ -620,14 +681,14 @@ const RepoModal = ({ repo, onClose, isDark }: { repo: Repo; onClose: () => void;
         <div className={`p-6 border-t flex items-center justify-end gap-3 ${isDark ? "border-white/5" : "border-sky-100"}`}>
           <a href={repo.html_url} target="_blank" rel="noreferrer"
             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium border transition-all ${isDark ? "bg-white/[0.04] border-white/10 text-white/70 hover:text-white hover:bg-white/8 hover:shadow-[0_0_16px_rgba(148,163,184,0.2)]"
-                : "bg-sky-50 border-sky-200 text-sky-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_22px_rgba(251,191,36,0.45)]"
+              : "bg-sky-50 border-sky-200 text-sky-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_22px_rgba(251,191,36,0.45)]"
               }`}>
             <GithubIcon className="w-4 h-4" /> GitHub
           </a>
           {repo.liveUrl && (
             <a href={repo.liveUrl} target="_blank" rel="noreferrer"
               className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-lg ${isDark ? "bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 hover:bg-emerald-500/30 shadow-emerald-500/10"
-                  : "bg-teal-500 text-white hover:bg-amber-500 hover:shadow-[0_0_28px_rgba(251,191,36,0.6)]"
+                : "bg-teal-500 text-white hover:bg-amber-500 hover:shadow-[0_0_28px_rgba(251,191,36,0.6)]"
                 }`}>
               <ExternalLink className="w-4 h-4" /> Launch App
             </a>
@@ -645,8 +706,8 @@ const ThemeToggle = ({ isDark, toggle }: { isDark: boolean; toggle: () => void }
     whileHover={{ scale: 1.08 }}
     whileTap={{ scale: 0.94 }}
     className={`flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-medium transition-all ${isDark
-        ? "bg-slate-800/80 border-indigo-400/25 text-slate-200 hover:border-indigo-300/50 hover:shadow-[0_0_20px_rgba(99,102,241,0.3)] backdrop-blur-xl"
-        : "bg-white/80 border-amber-300/60 text-slate-700 hover:border-amber-400 hover:shadow-[0_0_24px_rgba(251,191,36,0.55)] backdrop-blur-xl"
+      ? "bg-slate-800/80 border-indigo-400/25 text-slate-200 hover:border-indigo-300/50 hover:shadow-[0_0_20px_rgba(99,102,241,0.3)] backdrop-blur-xl"
+      : "bg-white/80 border-amber-300/60 text-slate-700 hover:border-amber-400 hover:shadow-[0_0_24px_rgba(251,191,36,0.55)] backdrop-blur-xl"
       }`}
     title={isDark ? "Switch to Day Mode" : "Switch to Night Mode"}
   >
@@ -694,6 +755,32 @@ export default function GitHubProjects() {
         if (p?.d?.length) return p.d;
       }
     } catch { }
+    const initial = getProjects();
+    if (initial && initial.length > 0) {
+      return initial.map((p, i) => ({
+        id: p.id || i,
+        name: p.title,
+        full_name: p.repoFullName || p.title,
+        description: p.description || null,
+        html_url: p.url || '',
+        homepage: p.demoUrl || null,
+        language: (p.tags && p.tags[0]) || 'Code',
+        stargazers_count: p.stars || 0,
+        forks_count: p.forks || 0,
+        topics: p.tags || [],
+        updated_at: p.updatedAt || new Date().toISOString(),
+        created_at: p.updatedAt || new Date().toISOString(),
+        size: 1024,
+        fork: false,
+        archived: false,
+        default_branch: 'main',
+        liveUrl: p.demoUrl || null,
+        gradient: p.gradient || 'from-blue-500 to-cyan-500',
+        branches_count: p.branches_count !== undefined ? p.branches_count : 1,
+        role: p.role || 'owner',
+        contributionDetails: p.contributionDetails || null
+      }));
+    }
     return [];
   });
   const [loading, setLoading] = useState(() => {
@@ -704,7 +791,8 @@ export default function GitHubProjects() {
         if (p?.d?.length) return false;
       }
     } catch { }
-    return true;
+    const initial = getProjects();
+    return !(initial && initial.length > 0);
   });
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSynced, setLastSynced] = useState<Date | null>(() => {
@@ -718,6 +806,7 @@ export default function GitHubProjects() {
     return null;
   });
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"all" | "owner" | "contributor">("all");
   const [langFilter, setLangFilter] = useState("all");
   const [liveOnly, setLiveOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"updated" | "stars" | "name">("updated");
@@ -729,11 +818,58 @@ export default function GitHubProjects() {
   const fetchRepos = useCallback(async (announce = false) => {
     try {
       setIsRefreshing(true);
+
+      // 0. Primary source: Unified projects API (MongoDB / projects.json with contributions & roles)
+      try {
+        const projRes = await fetch('/api/projects');
+        if (projRes.ok) {
+          const rawData = await projRes.json();
+          const projectsData = Array.isArray(rawData) ? rawData : (Array.isArray(rawData.repos) ? rawData.repos : []);
+          if (projectsData.length > 0) {
+            const mapped: Repo[] = projectsData.map((p: any, i: number) => ({
+              id: p.id || i,
+              name: p.title || p.name,
+              full_name: p.repoFullName || p.full_name || p.title || p.name,
+              description: p.description || null,
+              html_url: p.url || p.html_url || '',
+              homepage: p.demoUrl || p.homepage || null,
+              language: (p.tags && p.tags[0]) || p.language || 'Code',
+              stargazers_count: p.stars !== undefined ? p.stars : (p.stargazers_count || 0),
+              forks_count: p.forks !== undefined ? p.forks : (p.forks_count || 0),
+              topics: p.tags || p.topics || [],
+              updated_at: p.updatedAt || p.updated_at || new Date().toISOString(),
+              created_at: p.createdAt || p.created_at || new Date().toISOString(),
+              size: 1024,
+              fork: false,
+              archived: false,
+              default_branch: 'main',
+              liveUrl: p.demoUrl || p.homepage || null,
+              gradient: p.gradient || GRADIENTS[i % GRADIENTS.length],
+              branches_count: p.branches_count !== undefined ? p.branches_count : 1,
+              role: p.role || 'owner',
+              contributionDetails: p.contributionDetails || null,
+              showHighlight: p.showHighlight !== undefined ? p.showHighlight : (p.role === 'contributor'),
+              visible: p.visible !== false,
+              featured: Boolean(p.featured)
+            }));
+
+            setRepos(mapped);
+            setLoading(false);
+            const now = new Date();
+            setLastSynced(now);
+            try { localStorage.setItem("_gh_repos", JSON.stringify({ d: mapped, t: now.getTime() })); } catch { }
+            if (announce) showToast(`Loaded ${mapped.length} projects & contributions`, "success");
+            return;
+          }
+        }
+      } catch { }
+
       let rawRepos: any[] = [];
 
       // 1. Try local backend proxy with server-side caching & rate-limit bypass
       try {
-        const proxyUrl = GITHUB_USERNAME ? `/api/github/repos/${encodeURIComponent(GITHUB_USERNAME)}` : '/api/github/repos';
+        const queryParam = announce ? '?refresh=true' : '';
+        const proxyUrl = GITHUB_USERNAME ? `/api/github/repos/${encodeURIComponent(GITHUB_USERNAME)}${queryParam}` : `/api/github/repos${queryParam}`;
         const proxyRes = await fetch(proxyUrl);
         if (proxyRes.ok) {
           const json = await proxyRes.json();
@@ -756,42 +892,86 @@ export default function GitHubProjects() {
         }
       }
 
-      const augmented: Repo[] = rawRepos.map((r, i) => ({
-        ...r,
-        liveUrl: r.homepage && !(GITHUB_USERNAME && r.homepage.includes(`github.com/${GITHUB_USERNAME}/${r.name}`)) ? r.homepage : null,
-        gradient: GRADIENTS[i % GRADIENTS.length],
-      }));
+      const initialProjects = getProjects();
+      const curatedMap = new Map((initialProjects || []).map(p => [(p.title || p.id || '').toLowerCase(), p]));
+
+      const augmented: Repo[] = rawRepos.map((r, i) => {
+        const curated = curatedMap.get(r.name.toLowerCase());
+        return {
+          ...r,
+          liveUrl: r.homepage && !(GITHUB_USERNAME && r.homepage.includes(`github.com/${GITHUB_USERNAME}/${r.name}`)) ? r.homepage : null,
+          gradient: curated?.gradient || GRADIENTS[i % GRADIENTS.length],
+          branches_count: r.branches_count !== undefined ? r.branches_count : (curated?.branches_count || 1),
+          role: r.role || curated?.role || 'owner',
+          contributionDetails: r.contributionDetails || curated?.contributionDetails || null,
+          showHighlight: curated?.showHighlight !== undefined ? curated.showHighlight : (r.role === 'contributor'),
+          visible: curated?.visible !== undefined ? curated.visible : (r.visible !== false),
+          featured: curated?.featured !== undefined ? curated.featured : Boolean(r.featured)
+        };
+      });
+
+      // Also ensure external contributed repositories are included and tagged
+      initialProjects.forEach((p, idx) => {
+        if (p.role === 'contributor' && !augmented.some(a => a.name.toLowerCase() === p.title.toLowerCase())) {
+          augmented.unshift({
+            id: p.id || `contrib_${idx}`,
+            name: p.title,
+            full_name: p.repoFullName || p.title,
+            description: p.description || null,
+            html_url: p.url || '',
+            homepage: p.demoUrl || null,
+            language: (p.tags && p.tags[0]) || 'Code',
+            stargazers_count: p.stars || 0,
+            forks_count: p.forks || 0,
+            topics: p.tags || [],
+            branches_count: p.branches_count || 1,
+            updated_at: p.updatedAt || new Date().toISOString(),
+            created_at: p.updatedAt || new Date().toISOString(),
+            size: 1024,
+            fork: false,
+            archived: false,
+            default_branch: 'main',
+            liveUrl: p.demoUrl || null,
+            gradient: p.gradient || GRADIENTS[(idx + 3) % GRADIENTS.length],
+            role: 'contributor',
+            contributionDetails: p.contributionDetails || null,
+            showHighlight: p.showHighlight !== undefined ? p.showHighlight : true,
+            visible: p.visible !== false,
+            featured: Boolean(p.featured)
+          });
+        }
+      });
 
       setRepos(augmented);
       const now = new Date();
       setLastSynced(now);
       try { localStorage.setItem("_gh_repos", JSON.stringify({ d: augmented, t: now.getTime() })); } catch { }
-      if (announce) showToast(`Synced ${augmented.length} repositories from GitHub`, "success");
+      if (announce) showToast(`Synced ${augmented.length} repositories with latest branches & updates`, "success");
     } catch (err: any) {
       try {
         const cached = localStorage.getItem("_gh_repos");
         if (cached) {
           const p = JSON.parse(cached);
-          if (p?.d?.length) { 
-            setRepos(p.d); 
-            setLastSynced(new Date(p.t)); 
-            if (announce) showToast("Showing cached repositories", "info"); 
-            return; 
+          if (p?.d?.length) {
+            setRepos(p.d);
+            setLastSynced(new Date(p.t));
+            if (announce) showToast("Showing cached repositories", "info");
+            return;
           }
         }
       } catch { }
       if (announce) showToast(`Sync failed: ${err.message}`, "error");
-    } finally { 
-      setLoading(false); 
-      setIsRefreshing(false); 
+    } finally {
+      setLoading(false);
+      setIsRefreshing(false);
     }
   }, [GRADIENTS]);
 
   // Initial fetch and automatic background polling every 60s
-  useEffect(() => { 
-    fetchRepos(); 
-    const id = setInterval(() => fetchRepos(), 60000); 
-    return () => clearInterval(id); 
+  useEffect(() => {
+    fetchRepos();
+    const id = setInterval(() => fetchRepos(), 60000);
+    return () => clearInterval(id);
   }, [fetchRepos]);
 
   const langs = useMemo(() => {
@@ -801,18 +981,21 @@ export default function GitHubProjects() {
   }, [repos]);
 
   const filtered = useMemo(() => repos.filter((r) => {
+    if (r.visible === false) return false;
+    if (roleFilter !== "all" && (r.role || "owner") !== roleFilter) return false;
     if (langFilter !== "all" && r.language !== langFilter) return false;
     if (liveOnly && !r.liveUrl) return false;
     const q = search.toLowerCase().trim();
     return !q || r.name.toLowerCase().includes(q) ||
       (r.description && r.description.toLowerCase().includes(q)) ||
       (r.language && r.language.toLowerCase().includes(q)) ||
+      (r.contributionDetails && r.contributionDetails.toLowerCase().includes(q)) ||
       r.topics.some((t) => t.toLowerCase().includes(q));
   }).sort((a, b) =>
     sortBy === "updated" ? new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
       : sortBy === "stars" ? b.stargazers_count - a.stargazers_count
         : a.name.localeCompare(b.name)
-  ), [repos, langFilter, liveOnly, search, sortBy]);
+  ), [repos, roleFilter, langFilter, liveOnly, search, sortBy]);
 
   const liveCount = useMemo(() => repos.filter((r) => !!r.liveUrl).length, [repos]);
   const totalStars = useMemo(() => repos.reduce((s, r) => s + r.stargazers_count, 0), [repos]);
@@ -851,7 +1034,7 @@ export default function GitHubProjects() {
             {GITHUB_USERNAME && (
               <a href={`https://github.com/${GITHUB_USERNAME}`} target="_blank" rel="noreferrer"
                 className={`hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-medium transition-all ${isDark ? "border-white/10 bg-white/[0.03] text-white/50 hover:text-white hover:border-white/20"
-                    : "border-sky-200 bg-sky-50 text-sky-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_16px_rgba(251,191,36,0.4)]"
+                  : "border-sky-200 bg-sky-50 text-sky-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 hover:shadow-[0_0_16px_rgba(251,191,36,0.4)]"
                   }`}>
                 <GithubIcon className="w-3.5 h-3.5" /> @{GITHUB_USERNAME}
               </a>
@@ -924,10 +1107,10 @@ export default function GitHubProjects() {
               <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}
                 onClick={() => setLiveOnly(!liveOnly)}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${liveOnly
-                    ? isDark ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.2)]"
-                      : "bg-teal-50 border-teal-300 text-teal-700 shadow-[0_0_14px_rgba(20,184,166,0.35)]"
-                    : isDark ? "bg-white/[0.03] border-white/8 text-white/40 hover:text-white hover:border-white/15"
-                      : "bg-sky-50 border-sky-200 text-slate-500 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-600 hover:shadow-[0_0_14px_rgba(251,191,36,0.35)]"
+                  ? isDark ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.2)]"
+                    : "bg-teal-50 border-teal-300 text-teal-700 shadow-[0_0_14px_rgba(20,184,166,0.35)]"
+                  : isDark ? "bg-white/[0.03] border-white/8 text-white/40 hover:text-white hover:border-white/15"
+                    : "bg-sky-50 border-sky-200 text-slate-500 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-600 hover:shadow-[0_0_14px_rgba(251,191,36,0.35)]"
                   }`}>
                 <Radio className={`w-3.5 h-3.5 ${liveOnly ? "text-emerald-400 animate-pulse" : ""}`} />
                 Live Only ({liveCount})
@@ -935,7 +1118,7 @@ export default function GitHubProjects() {
 
               <select value={sortBy} onChange={(e: any) => setSortBy(e.target.value)}
                 className={`px-3 py-2 rounded-xl text-xs font-medium border outline-none cursor-pointer transition-all ${isDark ? "bg-slate-950/70 border-white/10 text-white/50 hover:border-white/20"
-                    : "bg-sky-50 border-sky-200 text-slate-600 hover:border-amber-300"
+                  : "bg-sky-50 border-sky-200 text-slate-600 hover:border-amber-300"
                   }`}>
                 <option value="updated">Recently Updated</option>
                 <option value="stars">Most Stars</option>
@@ -946,8 +1129,8 @@ export default function GitHubProjects() {
                 {(["grid", "list"] as const).map((v) => (
                   <button key={v} onClick={() => setView(v)}
                     className={`p-1.5 rounded-lg transition-all ${view === v
-                        ? isDark ? "bg-indigo-500/20 text-indigo-300 shadow-sm" : "bg-white text-amber-500 shadow-sm shadow-amber-100"
-                        : isDark ? "text-white/25 hover:text-white/60" : "text-slate-400 hover:text-slate-700"
+                      ? isDark ? "bg-indigo-500/20 text-indigo-300 shadow-sm" : "bg-white text-amber-500 shadow-sm shadow-amber-100"
+                      : isDark ? "text-white/25 hover:text-white/60" : "text-slate-400 hover:text-slate-700"
                       }`}>
                     {v === "grid" ? <LayoutGrid className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}
                   </button>
@@ -956,8 +1139,36 @@ export default function GitHubProjects() {
             </div>
           </div>
 
-          {/* Language pills */}
+          {/* Role Filter Tabs (All / My Repositories / Contributed) */}
           <div className={`flex items-center gap-2 overflow-x-auto pt-3.5 mt-3.5 border-t ${isDark ? "border-white/5" : "border-sky-100"}`}>
+            <span className={`text-[10px] uppercase tracking-widest font-semibold flex items-center gap-1.5 shrink-0 ${textMut}`}>
+              Role
+            </span>
+            {[
+              { id: "all", label: `All (${repos.length})`, icon: "🌐" },
+              { id: "owner", label: `My Repositories (${repos.filter(r => (r.role || 'owner') === 'owner').length})`, icon: "📁" },
+              { id: "contributor", label: `Contributed (${repos.filter(r => r.role === 'contributor').length})`, icon: "🤝" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setRoleFilter(tab.id as any)}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${roleFilter === tab.id
+                  ? isDark
+                    ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 shadow-sm"
+                    : "bg-amber-100 text-amber-800 border border-amber-300 shadow-sm"
+                  : isDark
+                    ? "text-white/40 hover:text-white/80 border border-transparent"
+                    : "text-slate-500 hover:text-slate-900 border border-transparent"
+                  }`}
+              >
+                <span>{tab.icon}</span>
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Language pills */}
+          <div className={`flex items-center gap-2 overflow-x-auto pt-2.5 mt-2.5 border-t ${isDark ? "border-white/5" : "border-sky-100"}`}>
             <span className={`text-[10px] uppercase tracking-widest font-semibold flex items-center gap-1.5 shrink-0 ${textMut}`}>
               <Filter className="w-3 h-3" /> Lang
             </span>
@@ -968,10 +1179,10 @@ export default function GitHubProjects() {
               return (
                 <motion.button key={l} onClick={() => setLangFilter(l)} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}
                   className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium border whitespace-nowrap transition-all ${active
-                      ? isDark ? "bg-indigo-500/15 border-indigo-400/35 text-indigo-200 shadow-[0_0_12px_rgba(99,102,241,0.2)]"
-                        : "bg-amber-100 border-amber-300 text-amber-700 shadow-[0_0_12px_rgba(251,191,36,0.4)]"
-                      : isDark ? "bg-white/[0.02] border-white/5 text-white/35 hover:text-white/60 hover:border-white/12"
-                        : "bg-white/70 border-sky-200 text-slate-500 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-600"
+                    ? isDark ? "bg-indigo-500/15 border-indigo-400/35 text-indigo-200 shadow-[0_0_12px_rgba(99,102,241,0.2)]"
+                      : "bg-amber-100 border-amber-300 text-amber-700 shadow-[0_0_12px_rgba(251,191,36,0.4)]"
+                    : isDark ? "bg-white/[0.02] border-white/5 text-white/35 hover:text-white/60 hover:border-white/12"
+                      : "bg-white/70 border-sky-200 text-slate-500 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-600"
                     }`}>
                   {c?.dot && <span className={`w-1.5 h-1.5 rounded-full ${c.dot}`} />}
                   {l === "all" ? "All" : l}
@@ -996,7 +1207,7 @@ export default function GitHubProjects() {
             <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.96 }}
               onClick={() => { setSearch(""); setLangFilter("all"); setLiveOnly(false); }}
               className={`px-5 py-2 rounded-xl text-xs font-semibold border transition-all ${isDark ? "bg-indigo-500/10 border-indigo-400/25 text-indigo-300 hover:bg-indigo-500/20"
-                  : "bg-amber-100 border-amber-300 text-amber-700 hover:bg-amber-200 hover:shadow-[0_0_20px_rgba(251,191,36,0.4)]"
+                : "bg-amber-100 border-amber-300 text-amber-700 hover:bg-amber-200 hover:shadow-[0_0_20px_rgba(251,191,36,0.4)]"
                 }`}>Reset Filters</motion.button>
           </div>
         ) : view === "grid" ? (
